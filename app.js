@@ -89,6 +89,7 @@
   let previewBusy = false;
   let previewTarget = null;
   let exportPreviewTick = 0;
+  let loopTick = 0;
 
   /* ------------------------------------------------------------
      裁剪条组件
@@ -357,6 +358,8 @@
       s.input.value = '';
       s.trimmer.setDuration(0);
       s.trimmer.setPlayhead(0);
+      s.stripGen += 1;
+      clearMini(index);
     }
   }
 
@@ -445,9 +448,12 @@
     updateSlotUI(index);
     setCanvasSize();
     updateAll();
+    setMiniSize(index);
+    buildFilmstrip(index);
 
     await seekVideoTo(v, 0);
     draw();
+    drawMini(index);
   }
 
   /* ------------------------------------------------------------
@@ -476,6 +482,96 @@
     if (!previewBusy) pumpPreview();
   }
 
+  /* ------------------------------------------------------------
+     每个视频卡片内的实时预览小窗 + 时间轴缩略图
+     ------------------------------------------------------------ */
+  function setMiniSize(index) {
+    const s = slots[index];
+    const v = state.videos[index];
+    if (!s || !v || !v.width || !v.height) return;
+    const h = 180;
+    let w = clamp(Math.round(h * v.width / v.height), 96, 320);
+    w -= w % 2;
+    if (s.mini.width !== w || s.mini.height !== h) {
+      s.mini.width = w;
+      s.mini.height = h;
+    }
+  }
+
+  function drawMini(index) {
+    const s = slots[index];
+    const v = state.videos[index];
+    if (!s || !v || !v.ready) return;
+    const c = s.mini;
+    const cx = s.miniCtx;
+    cx.fillStyle = '#000000';
+    cx.fillRect(0, 0, c.width, c.height);
+    const el = v.el;
+    if (el.readyState >= 2 && el.videoWidth && el.videoHeight) {
+      const r = fitRect(el.videoWidth, el.videoHeight, c.width, c.height, 'contain');
+      try { cx.drawImage(el, r.x, r.y, r.w, r.h); } catch { /* ignore */ }
+    }
+    s.miniTime.textContent = fmt(el.currentTime);
+  }
+
+  function clearMini(index) {
+    const s = slots[index];
+    if (!s) return;
+    s.miniCtx.fillStyle = '#000000';
+    s.miniCtx.fillRect(0, 0, s.mini.width, s.mini.height);
+    s.miniTime.textContent = '0:00.0';
+    s.track.style.backgroundImage = '';
+    s.track.style.backgroundSize = '';
+  }
+
+  // 异步生成时间轴缩略图背景（独立 video 元素，不影响主播放）
+  async function buildFilmstrip(index) {
+    const s = slots[index];
+    const v = state.videos[index];
+    if (!s || !v) return;
+    const gen = ++s.stripGen;
+    const N = 10;
+    const FW = 64;
+    const FH = 40;
+    const strip = document.createElement('canvas');
+    strip.width = N * FW;
+    strip.height = FH;
+    const sc = strip.getContext('2d');
+    const tmp = document.createElement('video');
+    tmp.muted = true;
+    tmp.preload = 'auto';
+    tmp.playsInline = true;
+    tmp.src = v.url;
+    tmp.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;pointer-events:none;';
+    pool.appendChild(tmp);
+    const tv = { el: tmp, ready: true, duration: v.duration };
+    try {
+      await waitForMeta(tmp);
+      for (let i = 0; i < N; i += 1) {
+        if (s.stripGen !== gen) return;
+        const t = ((i + 0.5) / N) * v.duration;
+        await seekVideoTo(tv, t, 1200);
+        if (s.stripGen !== gen) return;
+        if (tmp.readyState >= 2 && tmp.videoWidth && tmp.videoHeight) {
+          const r = fitRect(tmp.videoWidth, tmp.videoHeight, FW, FH, 'cover');
+          sc.save();
+          sc.beginPath();
+          sc.rect(i * FW, 0, FW, FH);
+          sc.clip();
+          try { sc.drawImage(tmp, i * FW + r.x, r.y, r.w, r.h); } catch { /* ignore */ }
+          sc.restore();
+        }
+      }
+      if (s.stripGen !== gen) return;
+      s.track.style.backgroundImage = `url(${strip.toDataURL('image/jpeg', 0.72)})`;
+      s.track.style.backgroundSize = '100% 100%';
+    } catch { /* ignore */ } finally {
+      tmp.removeAttribute('src');
+      try { tmp.load(); } catch { /* ignore */ }
+      tmp.remove();
+    }
+  }
+
   function waitPreviewIdle() {
     return new Promise((resolve) => {
       const check = () => {
@@ -497,6 +593,8 @@
         await seekAll(t);
         if (state.playing || state.exporting) break;
         draw();
+        drawMini(0);
+        drawMini(1);
       }
     } finally {
       previewBusy = false;
@@ -805,7 +903,11 @@
     updatePlayhead();
     updateTimeReadout();
     seekAll(0).then(() => {
-      if (!state.playing && !state.exporting) draw();
+      if (!state.playing && !state.exporting) {
+        draw();
+        drawMini(0);
+        drawMini(1);
+      }
     });
   }
 
@@ -830,10 +932,19 @@
       // 导出帧画到并排画布（录制源），预览画布按需跟随刷新
       drawExportFrame();
       exportPreviewTick += 1;
-      if (exportPreviewTick % 4 === 0) draw(true);
+      if (exportPreviewTick % 4 === 0) {
+        draw(true);
+        drawMini(0);
+        drawMini(1);
+      }
       updateExportProgress(t, dur);
     } else {
       draw();
+      loopTick += 1;
+      if (loopTick % 4 === 0) {
+        drawMini(0);
+        drawMini(1);
+      }
     }
     updatePlayhead();
     updateTimeReadout();
@@ -1136,7 +1247,12 @@
       info: $('.source-info', card),
       fileName: $('.file-name', card),
       fileMeta: $('.file-meta', card),
-      removeBtn: $('.remove', card)
+      removeBtn: $('.remove', card),
+      track: $('.track', card),
+      mini: $('.mini-preview', card),
+      miniCtx: $('.mini-preview', card).getContext('2d'),
+      miniTime: $('.mini-time', card),
+      stripGen: 0
     };
 
     slot.dropzone.addEventListener('click', () => {

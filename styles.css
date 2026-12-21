@@ -242,6 +242,28 @@ main.wrap { padding-top: 22px; padding-bottom: 8px; }
 
 .trimmer { margin-top: 14px; }
 
+.mini-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 10px;
+}
+.mini-preview {
+  display: block;
+  height: 100px;
+  width: auto;
+  max-width: 100%;
+  background: #000;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.mini-time {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .track {
   position: relative;
   height: 40px;
@@ -263,7 +285,7 @@ main.wrap { padding-top: 22px; padding-bottom: 8px; }
   z-index: 1;
   border-top: 2px solid var(--slot-color);
   border-bottom: 2px solid var(--slot-color);
-  background: color-mix(in srgb, var(--slot-color) 26%, transparent);
+  background: color-mix(in srgb, var(--slot-color) 18%, transparent);
   pointer-events: none;
 }
 
