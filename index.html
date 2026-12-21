@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>视频对比工具 · Video Compare</title>
+  <meta name="description" content="在浏览器中对比两个视频：自由裁剪片段、拖动中间的分割条左右对比，一键导出对比视频。全部本地处理，不上传服务器。" />
+  <meta name="theme-color" content="#0b0e14" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e1118'/%3E%3Crect x='5' y='8' width='10' height='16' rx='2' fill='%235f8bff'/%3E%3Crect x='17' y='8' width='10' height='16' rx='2' fill='%23ff8a5b'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+          <defs>
+            <linearGradient id="logoGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#5f8bff" />
+              <stop offset="1" stop-color="#8b6bff" />
+            </linearGradient>
+          </defs>
+          <rect width="40" height="40" rx="11" fill="url(#logoGrad)" />
+          <rect x="7" y="11" width="11" height="18" rx="2.5" fill="#fff" opacity=".95" />
+          <rect x="22" y="11" width="11" height="18" rx="2.5" fill="#fff" opacity=".55" />
+        </svg>
+        <div>
+          <h1>视频对比工具</h1>
+          <p class="tagline">左右分屏 · 裁剪片段 · 拖动分割条 · 一键导出</p>
+        </div>
+      </div>
+      <span class="local-badge">本地处理 · 不上传</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+
+    <!-- 上传区 -->
+    <section class="sources" aria-label="视频上传">
+      <article class="source-card" data-slot="0">
+        <div class="source-head">
+          <span class="badge">视频 1</span>
+          <span class="side-hint">显示在左侧</span>
+        </div>
+
+        <div class="dropzone" tabindex="0" role="button" aria-label="选择视频 1">
+          <input type="file" accept="video/*,.mp4,.webm,.mov,.m4v,.mkv" hidden />
+          <div class="dz-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 16V4" /><path d="m7 9 5-5 5 5" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+            </svg>
+          </div>
+          <div class="dz-text">点击选择或拖拽视频到这里</div>
+          <div class="dz-sub">MP4 / WebM / MOV · 仅在本机处理</div>
+        </div>
+
+        <div class="source-info" hidden>
+          <div class="file-row">
+            <span class="file-name"></span>
+            <button class="icon-btn remove" type="button" title="移除视频" aria-label="移除视频">✕</button>
+          </div>
+          <div class="file-meta"></div>
+
+          <div class="trimmer">
+            <div class="track">
+              <div class="range"></div>
+              <div class="handle start" role="slider" tabindex="0" aria-label="裁剪起点"></div>
+              <div class="handle end" role="slider" tabindex="0" aria-label="裁剪终点"></div>
+              <div class="playhead"></div>
+            </div>
+            <div class="trim-inputs">
+              <label>起点 <input class="start-input" type="number" step="0.1" min="0" inputmode="decimal" /> 秒</label>
+              <label>终点 <input class="end-input" type="number" step="0.1" min="0" inputmode="decimal" /> 秒</label>
+              <span class="trim-dur"></span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="source-card" data-slot="1">
+        <div class="source-head">
+          <span class="badge">视频 2</span>
+          <span class="side-hint">显示在右侧</span>
+        </div>
+
+        <div class="dropzone" tabindex="0" role="button" aria-label="选择视频 2">
+          <input type="file" accept="video/*,.mp4,.webm,.mov,.m4v,.mkv" hidden />
+          <div class="dz-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 16V4" /><path d="m7 9 5-5 5 5" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+            </svg>
+          </div>
+          <div class="dz-text">点击选择或拖拽视频到这里</div>
+          <div class="dz-sub">MP4 / WebM / MOV · 仅在本机处理</div>
+        </div>
+
+        <div class="source-info" hidden>
+          <div class="file-row">
+            <span class="file-name"></span>
+            <button class="icon-btn remove" type="button" title="移除视频" aria-label="移除视频">✕</button>
+          </div>
+          <div class="file-meta"></div>
+
+          <div class="trimmer">
+            <div class="track">
+              <div class="range"></div>
+              <div class="handle start" role="slider" tabindex="0" aria-label="裁剪起点"></div>
+              <div class="handle end" role="slider" tabindex="0" aria-label="裁剪终点"></div>
+              <div class="playhead"></div>
+            </div>
+            <div class="trim-inputs">
+              <label>起点 <input class="start-input" type="number" step="0.1" min="0" inputmode="decimal" /> 秒</label>
+              <label>终点 <input class="end-input" type="number" step="0.1" min="0" inputmode="decimal" /> 秒</label>
+              <span class="trim-dur"></span>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- 预览区 -->
+    <section class="stage" aria-label="对比预览">
+      <div class="stage-head">
+        <h2>对比预览</h2>
+        <span class="hint">拖动画面中间的分割条 ↔ 自定义左右对比范围</span>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="compare" tabindex="0" aria-label="对比预览画布，左右方向键可移动分割条"></canvas>
+        <div class="placeholder" id="placeholder">
+          <div class="ph-icon" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="10" width="17" height="28" rx="4" />
+              <rect x="27" y="10" width="17" height="28" rx="4" />
+              <path d="M24 6v36" stroke-dasharray="4 4" />
+            </svg>
+          </div>
+          <p>上传两个视频后即可开始对比</p>
+        </div>
+      </div>
+
+      <div class="transport">
+        <button id="playBtn" class="play-btn" type="button" disabled aria-label="播放">
+          <svg class="ic-play" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M8 5.2v13.6L19 12z" fill="currentColor" /></svg>
+          <svg class="ic-pause" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z" fill="currentColor" /></svg>
+        </button>
+        <button id="restartBtn" class="ghost-btn" type="button" disabled>重播</button>
+        <span class="time-readout"><span id="curTime">0:00.0</span> / <span id="durTime">0:00.0</span></span>
+
+        <span class="spacer"></span>
+
+        <label class="field">画面适配
+          <select id="fitSelect">
+            <option value="contain">完整显示</option>
+            <option value="cover">填满画面</option>
+          </select>
+        </label>
+        <label class="field">声音来源
+          <select id="audioSelect">
+            <option value="video1">视频 1</option>
+            <option value="video2">视频 2</option>
+            <option value="mix">两者混合</option>
+            <option value="none">静音</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <!-- 导出区 -->
+    <section class="export-panel" aria-label="导出">
+      <div class="export-row">
+        <button id="exportBtn" class="primary-btn" type="button" disabled>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 4v11" /><path d="m7 10 5 5 5-5" /><path d="M4 19h16" />
+          </svg>
+          导出对比视频
+        </button>
+        <label class="field">导出分辨率
+          <select id="resSelect">
+            <option value="480">480p</option>
+            <option value="720" selected>720p</option>
+            <option value="1080">1080p</option>
+          </select>
+        </label>
+        <span class="export-note">按 1:1 实时录制，导出期间请保持页面在前台</span>
+      </div>
+
+      <div class="progress" id="exportProgress" hidden>
+        <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+        <span class="progress-text" id="progressText">准备中…</span>
+        <button id="cancelExport" class="ghost-btn" type="button">取消</button>
+      </div>
+
+      <div class="result" id="exportResult" hidden>
+        <video id="resultVideo" controls playsinline></video>
+        <div class="result-actions">
+          <a id="downloadLink" class="primary-btn" download>下载视频</a>
+          <span id="resultMeta"></span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer>所有视频仅在你的浏览器内处理，不会上传到任何服务器 · 建议使用新版 Chrome / Edge</footer>
+
+  <div id="videoPool" aria-hidden="true"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
