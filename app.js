@@ -44,6 +44,8 @@
      ------------------------------------------------------------ */
   const canvas = $('#compare');
   const ctx = canvas.getContext('2d');
+  const exportCanvas = document.createElement('canvas');
+  const exportCtx = exportCanvas.getContext('2d');
   const placeholder = $('#placeholder');
   const pool = $('#videoPool');
   const playBtn = $('#playBtn');
@@ -81,10 +83,12 @@
   let audioCtx = null;
   let masterGain = null;
   let exportAudioDest = null;
-  let previewTimer = 0;
   let toastTimer = 0;
   let wakeLock = null;
   let slots = [];
+  let previewBusy = false;
+  let previewTarget = null;
+  let exportPreviewTick = 0;
 
   /* ------------------------------------------------------------
      裁剪条组件
@@ -150,7 +154,7 @@
         this.end = clamp(t, this.start + this.gap, this.duration);
       }
       this.render();
-      this.onChange(false);
+      this.onChange(false, false, which);
     }
 
     bindHandle(el, which) {
@@ -160,7 +164,7 @@
         e.stopPropagation();
         try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
         el.classList.add('dragging');
-        this.onChange(false, true);
+        this.onChange(false, true, which);
 
         const move = (ev) => this.applyTime(which, this.timeFromEvent(ev));
         const up = () => {
@@ -168,7 +172,7 @@
           el.removeEventListener('pointermove', move);
           el.removeEventListener('pointerup', up);
           el.removeEventListener('pointercancel', up);
-          this.onChange(true);
+          this.onChange(true, false, which);
         };
         el.addEventListener('pointermove', move);
         el.addEventListener('pointerup', up);
@@ -185,7 +189,7 @@
         const step = (e.shiftKey ? 0.5 : 0.05) * (e.key === 'ArrowRight' ? 1 : -1);
         const cur = which === 'start' ? this.start : this.end;
         this.applyTime(which, cur + step);
-        this.onChange(true);
+        this.onChange(true, false, which);
       });
     }
 
@@ -195,7 +199,7 @@
       const val = parseFloat(input.value);
       if (!Number.isFinite(val)) { this.render(); return; }
       this.applyTime(which, val);
-      this.onChange(true);
+      this.onChange(true, false, which);
     }
 
     render() {
@@ -322,11 +326,17 @@
     });
   }
 
-  async function seekAll(t) {
+  async function seekAll(t, timeout = 900) {
     const [a, b] = state.videos;
     const jobs = [];
-    if (a) jobs.push(seekVideoTo(a, a.start + t));
-    if (b) jobs.push(seekVideoTo(b, b.start + t));
+    const seekOne = (v) => {
+      if (!v) return;
+      const lo = v.start;
+      const hi = Math.max(lo, v.end - 0.001);
+      jobs.push(seekVideoTo(v, clamp(v.start + t, lo, hi), timeout));
+    };
+    seekOne(a);
+    seekOne(b);
     await Promise.all(jobs);
   }
 
@@ -441,36 +451,57 @@
   }
 
   /* ------------------------------------------------------------
-     裁剪变化
+     裁剪变化（拖动/输入/键盘调整时实时预览对应帧）
      ------------------------------------------------------------ */
-  function onTrimChanged(index, final, started) {
+  function onTrimChanged(index, final, started, which) {
     const v = state.videos[index];
     if (!v) return;
-    if (started && state.playing) pause();
+    if (state.playing) pause();
     v.start = v.trimmer.start;
     v.end = v.trimmer.end;
 
-    const dur = compareDuration();
-    if (state.currentT > dur) state.currentT = dur;
+    // 拖起点 → 预览起点帧；拖终点 → 预览终点帧
+    const previewT = which === 'end' ? (v.end - v.start) : 0;
+    state.currentT = previewT;
 
     updateTransport();
     updatePlayhead();
-
-    if (final) {
-      state.currentT = 0;
-      updatePlayhead();
-      updateTimeReadout();
-      schedulePreview();
-    }
+    updateTimeReadout();
+    requestPreview(previewT);
   }
 
-  function schedulePreview() {
-    clearTimeout(previewTimer);
-    previewTimer = setTimeout(async () => {
-      if (state.playing || state.exporting) return;
-      await seekAll(state.currentT);
-      if (!state.playing && !state.exporting) draw();
-    }, 80);
+  // 拖动时 seek 可能较慢，只保留最新的预览目标，避免排队卡顿
+  function requestPreview(t) {
+    previewTarget = t;
+    if (!previewBusy) pumpPreview();
+  }
+
+  function waitPreviewIdle() {
+    return new Promise((resolve) => {
+      const check = () => {
+        if (!previewBusy) resolve();
+        else setTimeout(check, 30);
+      };
+      check();
+    });
+  }
+
+  async function pumpPreview() {
+    if (previewBusy) return;
+    previewBusy = true;
+    try {
+      while (previewTarget !== null) {
+        const t = previewTarget;
+        previewTarget = null;
+        if (state.playing || state.exporting) break;
+        await seekAll(t);
+        if (state.playing || state.exporting) break;
+        draw();
+      }
+    } finally {
+      previewBusy = false;
+      if (previewTarget !== null && !state.playing && !state.exporting) pumpPreview();
+    }
   }
 
   /* ------------------------------------------------------------
@@ -548,6 +579,32 @@
     ctx.clip();
     try { ctx.drawImage(el, r.x, r.y, r.w, r.h); } catch { /* ignore */ }
     ctx.restore();
+  }
+
+  // 把视频完整适配绘制到指定区域（导出并排画面用）
+  function paintVideo(c, v, x, y, w, h, fit) {
+    if (!v || !v.ready || w <= 0 || h <= 0) return;
+    const el = v.el;
+    if (el.readyState < 2 || !el.videoWidth || !el.videoHeight) return;
+    const r = fitRect(el.videoWidth, el.videoHeight, w, h, fit);
+    c.save();
+    c.beginPath();
+    c.rect(x, y, w, h);
+    c.clip();
+    try { c.drawImage(el, x + r.x, y + r.y, r.w, r.h); } catch { /* ignore */ }
+    c.restore();
+  }
+
+  // 导出帧：视频 1 在左、视频 2 在右，等宽并排，无分割条
+  function drawExportFrame() {
+    const W = exportCanvas.width;
+    const H = exportCanvas.height;
+    const half = W / 2;
+    exportCtx.fillStyle = '#000000';
+    exportCtx.fillRect(0, 0, W, H);
+    const [a, b] = state.videos;
+    if (a) paintVideo(exportCtx, a, 0, 0, half, H, state.fit);
+    if (b) paintVideo(exportCtx, b, half, 0, half, H, state.fit);
   }
 
   function drawDivider(splitX, W, H, forExport) {
@@ -694,11 +751,14 @@
   async function play() {
     if (!canCompare() || state.playing || state.exporting) return;
     ensureAudio();
+    previewTarget = null;
     const dur = compareDuration();
     if (state.currentT >= dur - 0.02) state.currentT = 0;
 
     state.playing = true;
     updateTransport();
+    await waitPreviewIdle();
+    if (!state.playing) return;
     await seekAll(state.currentT);
     if (!state.playing) return;
 
@@ -740,6 +800,7 @@
   function restart() {
     if (!canCompare() || state.exporting) return;
     pause();
+    previewTarget = null;
     state.currentT = 0;
     updatePlayhead();
     updateTimeReadout();
@@ -765,10 +826,17 @@
       try { b.el.currentTime = targetB; } catch { /* ignore */ }
     }
 
-    draw(state.exporting);
+    if (state.exporting) {
+      // 导出帧画到并排画布（录制源），预览画布按需跟随刷新
+      drawExportFrame();
+      exportPreviewTick += 1;
+      if (exportPreviewTick % 4 === 0) draw(true);
+      updateExportProgress(t, dur);
+    } else {
+      draw();
+    }
     updatePlayhead();
     updateTimeReadout();
-    if (state.exporting) updateExportProgress(t, dur);
     rafId = requestAnimationFrame(loop);
   }
 
@@ -780,6 +848,7 @@
     cancelAnimationFrame(rafId);
     if (a) { try { a.el.pause(); } catch { /* ignore */ } }
     if (b) { try { b.el.pause(); } catch { /* ignore */ } }
+    if (state.exporting) drawExportFrame();
     draw(state.exporting);
     updatePlayhead();
     updateTimeReadout();
@@ -792,7 +861,7 @@
      ------------------------------------------------------------ */
   function pickRecorder(stream) {
     if (typeof MediaRecorder === 'undefined') return null;
-    const bitrate = Math.round(clamp(canvas.width * canvas.height * 4.5, 1500000, 16000000));
+    const bitrate = Math.round(clamp(exportCanvas.width * exportCanvas.height * 4.5, 1500000, 24000000));
     const base = { videoBitsPerSecond: bitrate, audioBitsPerSecond: 128000 };
     const candidates = [
       'video/mp4;codecs=avc1.640028,mp4a.40.2',
@@ -880,7 +949,7 @@
     const name = `compare-${baseName(a && a.name)}-vs-${baseName(b && b.name)}.${ext}`;
     downloadLink.href = url;
     downloadLink.download = name;
-    resultMeta.textContent = `${ext.toUpperCase()} · ${formatBytes(blob.size)} · ${fmt(dur)} · ${canvas.width}×${canvas.height}`;
+    resultMeta.textContent = `${ext.toUpperCase()} · ${formatBytes(blob.size)} · ${fmt(dur)} · ${exportCanvas.width}×${exportCanvas.height}`;
     exportResult.hidden = false;
 
     // 自动下载一次
@@ -902,11 +971,15 @@
       return;
     }
     if (state.playing) pause();
-    clearTimeout(previewTimer);
+    previewTarget = null;
     ensureAudio();
 
     const dur = compareDuration();
-    const stream = canvas.captureStream(30);
+
+    // 导出画布：单画面宽度 × 2，视频 1 在左、视频 2 在右，等宽并排
+    exportCanvas.width = canvas.width * 2;
+    exportCanvas.height = canvas.height;
+    const stream = exportCanvas.captureStream(30);
 
     if (state.audioMode !== 'none') {
       const track = getExportAudioTrack();
@@ -961,13 +1034,17 @@
     updateTransport();
 
     await acquireWakeLock();
+    await waitPreviewIdle();
 
     state.currentT = 0;
+    exportPreviewTick = 0;
+    drawExportFrame();
     draw(true);
     updatePlayhead();
     updateTimeReadout();
     await seekAll(0);
     if (state.exportState !== es) return; // 已被取消
+    drawExportFrame();
     draw(true);
 
     try {
@@ -1050,7 +1127,7 @@
      初始化与事件绑定
      ------------------------------------------------------------ */
   slots = $$('.source-card').map((card, index) => {
-    const trimmer = new Trimmer($('.trimmer', card), (final, started) => onTrimChanged(index, final, started));
+    const trimmer = new Trimmer($('.trimmer', card), (final, started, which) => onTrimChanged(index, final, started, which));
     const slot = {
       card,
       trimmer,
