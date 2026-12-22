@@ -705,6 +705,20 @@
     if (b) paintVideo(exportCtx, b, half, 0, half, H, state.fit);
   }
 
+  // 导出期间预览画布直接显示并排导出画面（无分割条）
+  function blitExportToPreview() {
+    try { ctx.drawImage(exportCanvas, 0, 0, canvas.width, canvas.height); } catch { /* ignore */ }
+  }
+
+  // 导出结束/取消后恢复单画面分割对比预览
+  function restorePreview(es) {
+    if (es && es.previewW && es.previewH) {
+      canvas.width = es.previewW;
+      canvas.height = es.previewH;
+    }
+    draw();
+  }
+
   function drawDivider(splitX, W, H, forExport) {
     const lw = Math.max(2, Math.round(W / 640));
     ctx.save();
@@ -929,11 +943,11 @@
     }
 
     if (state.exporting) {
-      // 导出帧画到并排画布（录制源），预览画布按需跟随刷新
+      // 导出帧画到并排画布（录制源），预览画布同步显示并排画面（无分割条）
       drawExportFrame();
       exportPreviewTick += 1;
-      if (exportPreviewTick % 4 === 0) {
-        draw(true);
+      if (exportPreviewTick % 2 === 0) {
+        blitExportToPreview();
         drawMini(0);
         drawMini(1);
       }
@@ -959,8 +973,12 @@
     cancelAnimationFrame(rafId);
     if (a) { try { a.el.pause(); } catch { /* ignore */ } }
     if (b) { try { b.el.pause(); } catch { /* ignore */ } }
-    if (state.exporting) drawExportFrame();
-    draw(state.exporting);
+    if (state.exporting) {
+      drawExportFrame();
+      blitExportToPreview();
+    } else {
+      draw();
+    }
     updatePlayhead();
     updateTimeReadout();
     updateTransport();
@@ -1043,7 +1061,7 @@
       state.exportState = null;
       exportProgress.hidden = true;
       updateTransport();
-      draw();
+      restorePreview(es);
       toast('已取消导出');
     } else {
       try { es.recorder.stop(); } catch { /* ignore */ }
@@ -1088,8 +1106,10 @@
     const dur = compareDuration();
 
     // 导出画布：单画面宽度 × 2，视频 1 在左、视频 2 在右，等宽并排
-    exportCanvas.width = canvas.width * 2;
-    exportCanvas.height = canvas.height;
+    const singleW = canvas.width;
+    const singleH = canvas.height;
+    exportCanvas.width = singleW * 2;
+    exportCanvas.height = singleH;
     const stream = exportCanvas.captureStream(30);
 
     if (state.audioMode !== 'none') {
@@ -1107,7 +1127,7 @@
     const ext = mime.includes('mp4') ? 'mp4' : 'webm';
     const chunks = [];
 
-    const es = { recorder, stream, mime, ext, chunks, cancelled: false, failed: false, duration: dur };
+    const es = { recorder, stream, mime, ext, chunks, cancelled: false, failed: false, duration: dur, previewW: singleW, previewH: singleH };
     state.exportState = es;
     state.exporting = true;
 
@@ -1126,7 +1146,7 @@
       state.exportState = null;
       exportProgress.hidden = true;
       updateTransport();
-      draw();
+      restorePreview(es);
       if (es.cancelled) {
         toast(es.failed ? '导出失败，请重试或更换浏览器' : '已取消导出');
         return;
@@ -1144,19 +1164,23 @@
     progressText.textContent = '准备中…';
     updateTransport();
 
+    // 预览画布切换为并排尺寸，导出期间直接展示导出画面（无分割条）
+    canvas.width = exportCanvas.width;
+    canvas.height = exportCanvas.height;
+
     await acquireWakeLock();
     await waitPreviewIdle();
 
     state.currentT = 0;
     exportPreviewTick = 0;
     drawExportFrame();
-    draw(true);
+    blitExportToPreview();
     updatePlayhead();
     updateTimeReadout();
     await seekAll(0);
     if (state.exportState !== es) return; // 已被取消
     drawExportFrame();
-    draw(true);
+    blitExportToPreview();
 
     try {
       recorder.start(250);
@@ -1166,6 +1190,7 @@
       state.exportState = null;
       exportProgress.hidden = true;
       updateTransport();
+      restorePreview(es);
       stream.getVideoTracks().forEach((t) => { try { t.stop(); } catch { /* ignore */ } });
       releaseWakeLock();
       toast('无法开始录制：' + (err && err.message ? err.message : err));
